@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CRC Visit Window Calculator · 访视窗口计算器</title>
+<style>
+  :root { --bg:#faf6ef; --card:#fffdf8; --ink:#3d3129; --muted:#8a7a6a; --accent:#c96f4a; --line:#e8dcc9; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--ink); }
+  .wrap { max-width:860px; margin:0 auto; padding:24px 16px 48px; }
+  h1 { font-size:22px; margin:8px 0 4px; }
+  .sub { color:var(--muted); font-size:13px; margin-bottom:20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:16px; }
+  label { font-size:13px; color:var(--muted); display:block; margin-bottom:6px; }
+  input[type=date], input[type=text], input[type=number] { padding:8px 10px; border:1px solid var(--line); border-radius:8px; font-size:14px; background:#fff; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { padding:8px 6px; border-bottom:1px solid var(--line); text-align:left; }
+  th { color:var(--muted); font-weight:500; font-size:12px; }
+  .weekend { color:var(--accent); font-weight:600; }
+  .today { background:#fdf0e4; }
+  .overdue { color:#b3261e; font-weight:600; }
+  button { background:var(--accent); color:#fff; border:none; padding:8px 16px; border-radius:8px; font-size:14px; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--accent); border:1px solid var(--accent); }
+  .row { display:flex; gap:12px; flex-wrap:wrap; align-items:end; }
+  .node-input { width:90px; } .num-input { width:70px; }
+  .del { color:var(--muted); cursor:pointer; background:none; border:none; font-size:16px; padding:2px 6px; }
+  .note { font-size:12px; color:var(--muted); line-height:1.7; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>访视窗口计算器</h1>
+  <div class="sub">CRC Visit Window Calculator — 以首剂日为 Day 1，按方案偏移天数与窗口计算各访视目标日。数据只存本地浏览器，不上传。</div>
+
+  <div class="card">
+    <div class="row">
+      <div><label>受试者编号（脱敏）</label><input type="text" id="subject" placeholder="如 S001"></div>
+      <div><label>首剂日（Day 1）</label><input type="date" id="day1"></div>
+      <button onclick="render()">计算</button>
+      <button class="ghost" onclick="exportCSV()">导出 CSV</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <label>访视节点（名称 / 偏移天数：目标日 = Day1 + 偏移 / 窗口 ±天数）</label>
+    <table id="nodes"><thead><tr><th>节点</th><th>偏移</th><th>窗口±</th><th></th></tr></thead><tbody></tbody></table>
+    <div style="margin-top:10px"><button class="ghost" onclick="addNode()">+ 加节点</button></div>
+  </div>
+
+  <div class="card">
+    <table id="result"><thead><tr><th>节点</th><th>目标日</th><th>窗口</th><th>状态</th></tr></thead><tbody></tbody></table>
+    <p class="note">橙色 = 目标日落在周末，排访视时注意避开；红色 = 窗口已过。窗口口径以各项目方案为准，本工具只做日期计算，不替代方案与源数据核对。</p>
+  </div>
+</div>
+
+<script>
+const DEFAULT_NODES = [
+  {name:'V2', offset:13, win:3}, {name:'V3', offset:27, win:3},
+  {name:'V4', offset:55, win:3}, {name:'V5', offset:83, win:3},
+  {name:'V6', offset:111, win:5}, {name:'V7', offset:139, win:5},
+  {name:'V8', offset:167, win:7}
+];
+let nodes = JSON.parse(localStorage.getItem('vw-nodes') || 'null') || DEFAULT_NODES.slice();
+const $ = id => document.getElementById(id);
+$('subject').value = localStorage.getItem('vw-subject') || '';
+$('day1').value = localStorage.getItem('vw-day1') || '';
+
+function fmt(d){ return d.toISOString().slice(0,10); }
+function addDays(base, n){ const d = new Date(base); d.setDate(d.getDate()+n); return d; }
+function weekday(d){ return '日一二三四五六'[d.getDay()]; }
+
+function renderNodes(){
+  const tb = $('nodes').querySelector('tbody'); tb.innerHTML = '';
+  nodes.forEach((n,i)=>{
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td><input class="node-input" value="${n.name}" onchange="nodes[${i}].name=this.value;save()"></td>
+      <td><input class="num-input" type="number" value="${n.offset}" onchange="nodes[${i}].offset=+this.value;save()"></td>
+      <td><input class="num-input" type="number" value="${n.win}" onchange="nodes[${i}].win=+this.value;save()"></td>
+      <td><button class="del" onclick="nodes.splice(${i},1);save();renderNodes();render()">×</button></td>`;
+    tb.appendChild(tr);
+  });
+}
+function addNode(){ nodes.push({name:'V'+(nodes.length+2), offset:0, win:3}); save(); renderNodes(); }
+function save(){ localStorage.setItem('vw-nodes', JSON.stringify(nodes)); }
+
+function compute(){
+  const day1 = $('day1').value; if(!day1) return [];
+  const base = new Date(day1 + 'T00:00:00');
+  const today = new Date(); today.setHours(0,0,0,0);
+  return nodes.map(n=>{
+    const target = addDays(base, n.offset);
+    const start = addDays(target, -n.win), end = addDays(target, n.win);
+    let status = '未到窗';
+    if (today > end) status = '已超窗';
+    else if (today >= start) status = '窗内';
+    else if ((start - today)/864e5 <= 3) status = '即将开窗';
+    return {name:n.name, target, start, end, status,
+            weekend: target.getDay()===0 || target.getDay()===6};
+  });
+}
+function render(){
+  localStorage.setItem('vw-subject', $('subject').value);
+  localStorage.setItem('vw-day1', $('day1').value);
+  const tb = $('result').querySelector('tbody'); tb.innerHTML = '';
+  compute().forEach(r=>{
+    const tr = document.createElement('tr');
+    if (r.status === '窗内') tr.className = 'today';
+    tr.innerHTML = `<td>${r.name}</td>
+      <td class="${r.weekend?'weekend':''}">${fmt(r.target)} 周${weekday(r.target)}${r.weekend?'（周末）':''}</td>
+      <td>${fmt(r.start)} ~ ${fmt(r.end)}</td>
+      <td class="${r.status==='已超窗'?'overdue':''}">${r.status}</td>`;
+    tb.appendChild(tr);
+  });
+}
+function exportCSV(){
+  const rows = [['subject','node','target','window_start','window_end','status']];
+  compute().forEach(r=>rows.push([$('subject').value, r.name, fmt(r.target), fmt(r.start), fmt(r.end), r.status]));
+  const blob = new Blob(['\ufeff' + rows.map(r=>r.join(',')).join('\n')], {type:'text/csv'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'visit-windows.csv'; a.click();
+}
+renderNodes(); render();
+</script>
+</body>
+</html>
