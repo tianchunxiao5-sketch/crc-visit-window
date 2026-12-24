@@ -26,6 +26,20 @@
   .node-input { width:90px; } .num-input { width:70px; }
   .del { color:var(--muted); cursor:pointer; background:none; border:none; font-size:16px; padding:2px 6px; }
   .note { font-size:12px; color:var(--muted); line-height:1.7; }
+  #print-header { display:none; }
+  @media print {
+    body { background:#fff; }
+    .wrap { max-width:none; padding:0; }
+    h1, .sub, .no-print, button, .note { display:none !important; }
+    .card { border:none; border-radius:0; padding:0; margin:0; background:#fff; }
+    #print-header { display:block; margin-bottom:14px; }
+    #print-header .ptitle { font-size:18px; font-weight:600; margin-bottom:6px; }
+    #print-header .pmeta { font-size:13px; color:#555; }
+    table { font-size:13px; }
+    th, td { border:1px solid #bbb; padding:6px 8px; }
+    th { color:#333; background:#f2f2f2; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    .today { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  }
 </style>
 </head>
 <body>
@@ -33,22 +47,27 @@
   <h1>访视窗口计算器</h1>
   <div class="sub">CRC Visit Window Calculator — 以首剂日为 Day 1，按方案偏移天数与窗口计算各访视目标日。数据只存本地浏览器，不上传。</div>
 
-  <div class="card">
+  <div class="card no-print">
     <div class="row">
       <div><label>受试者编号（脱敏）</label><input type="text" id="subject" placeholder="如 S001"></div>
       <div><label>首剂日（Day 1）</label><input type="date" id="day1"></div>
       <button onclick="render()">计算</button>
       <button class="ghost" onclick="exportCSV()">导出 CSV</button>
+      <button class="ghost" onclick="printChecklist()">打印清单</button>
     </div>
   </div>
 
-  <div class="card">
+  <div class="card no-print">
     <label>访视节点（名称 / 偏移天数：目标日 = Day1 + 偏移 / 窗口 ±天数）</label>
     <table id="nodes"><thead><tr><th>节点</th><th>偏移</th><th>窗口±</th><th></th></tr></thead><tbody></tbody></table>
     <div style="margin-top:10px"><button class="ghost" onclick="addNode()">+ 加节点</button></div>
   </div>
 
   <div class="card">
+    <div id="print-header">
+      <div class="ptitle">访视清单 · Visit Checklist</div>
+      <div class="pmeta" id="print-meta"></div>
+    </div>
     <table id="result"><thead><tr><th>节点</th><th>目标日</th><th>窗口</th><th>状态</th></tr></thead><tbody></tbody></table>
     <p class="note">橙色 = 目标日落在周末，排访视时注意避开；红色 = 窗口已过。窗口口径以各项目方案为准，本工具只做日期计算，不替代方案与源数据核对。</p>
   </div>
@@ -66,7 +85,12 @@ const $ = id => document.getElementById(id);
 $('subject').value = localStorage.getItem('vw-subject') || '';
 $('day1').value = localStorage.getItem('vw-day1') || '';
 
-function fmt(d){ return d.toISOString().slice(0,10); }
+function fmt(d){
+  // Local calendar date (toISOString is UTC and shifts the day in UTC+ timezones)
+  return d.getFullYear() + '-' +
+    String(d.getMonth()+1).padStart(2,'0') + '-' +
+    String(d.getDate()).padStart(2,'0');
+}
 function addDays(base, n){ const d = new Date(base); d.setDate(d.getDate()+n); return d; }
 function weekday(d){ return '日一二三四五六'[d.getDay()]; }
 
@@ -119,6 +143,17 @@ function exportCSV(){
   const blob = new Blob(['\ufeff' + rows.map(r=>r.join(',')).join('\n')], {type:'text/csv'});
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = 'visit-windows.csv'; a.click();
+}
+function printChecklist(){
+  if (!$('day1').value) { alert('请先填写首剂日（Day 1）'); return; }
+  render();
+  const subject = $('subject').value.trim() || '（未填编号）';
+  const printDate = fmt(new Date());
+  $('print-meta').textContent =
+    '受试者编号（脱敏）：' + subject +
+    '　首剂日（Day 1）：' + $('day1').value +
+    '　打印日期：' + printDate;
+  window.print();
 }
 renderNodes(); render();
 </script>

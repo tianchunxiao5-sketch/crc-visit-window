@@ -21,6 +21,8 @@ makes all three explicit.
 - Fully configurable visit nodes (name / offset / ± window), saved in localStorage
 - Weekend targets highlighted; in-window / opening-soon / overdue status
 - One-click CSV export for the follow-up tracking table
+- Printable visit checklist: print view shows only the checklist (subject code,
+  Day 1, print date, and the node / target / window / status table)
 - No server, no upload: all data stays in your browser. Use de-identified
   subject codes only.
 
@@ -28,6 +30,7 @@ makes all three explicit.
 - 节点可自由增删改（名称 / 偏移 / ± 窗口），保存在浏览器本地
 - 目标日撞周末高亮；窗内 / 即将开窗 / 已超窗状态一目了然
 - 一键导出 CSV，可贴入随访跟踪表
+- 访视清单打印：打印时只输出清单本身（脱敏编号、首剂日、打印日期与节点/目标日/窗口/状态表），输入区和按钮自动隐藏
 - 无服务器、不上传：数据只存本地浏览器。编号请用脱敏筛选号。
 
 ## Usage
