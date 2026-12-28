@@ -14,6 +14,8 @@
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:16px; }
   label { font-size:13px; color:var(--muted); display:block; margin-bottom:6px; }
   input[type=date], input[type=text], input[type=number] { padding:8px 10px; border:1px solid var(--line); border-radius:8px; font-size:14px; background:#fff; }
+  textarea { width:100%; min-height:96px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; font-size:14px; background:#fff; font-family:inherit; resize:vertical; }
+  .batch-error { color:#b3261e; font-size:13px; margin-top:8px; white-space:pre-line; }
   table { width:100%; border-collapse:collapse; font-size:14px; }
   th, td { padding:8px 6px; border-bottom:1px solid var(--line); text-align:left; }
   th { color:var(--muted); font-weight:500; font-size:12px; }
@@ -71,6 +73,18 @@
     <table id="result"><thead><tr><th>节点</th><th>目标日</th><th>窗口</th><th>状态</th></tr></thead><tbody></tbody></table>
     <p class="note">橙色 = 目标日落在周末，排访视时注意避开；红色 = 窗口已过。窗口口径以各项目方案为准，本工具只做日期计算，不替代方案与源数据核对。</p>
   </div>
+
+  <div class="card no-print">
+    <label>多受试者批量计算（每行一个：脱敏编号,首剂日；支持从 Excel 粘贴的制表符分隔）</label>
+    <textarea id="batch-input" placeholder="S001,2026-12-08&#10;S002,2026-12-02"></textarea>
+    <div class="row" style="margin-top:10px">
+      <button onclick="renderBatch()">批量计算</button>
+      <button class="ghost" onclick="exportBatchCSV()">导出批量 CSV</button>
+    </div>
+    <div class="batch-error" id="batch-error"></div>
+    <table id="batch-result" style="margin-top:12px"><thead><tr><th>编号</th><th>节点</th><th>目标日</th><th>窗口</th><th>状态</th></tr></thead><tbody></tbody></table>
+    <p class="note">批量计算共用上方访视节点配置；编号请用脱敏筛选号，数据只存本地浏览器。</p>
+  </div>
 </div>
 
 <script>
@@ -84,6 +98,7 @@ let nodes = JSON.parse(localStorage.getItem('vw-nodes') || 'null') || DEFAULT_NO
 const $ = id => document.getElementById(id);
 $('subject').value = localStorage.getItem('vw-subject') || '';
 $('day1').value = localStorage.getItem('vw-day1') || '';
+$('batch-input').value = localStorage.getItem('vw-batch') || '';
 
 function fmt(d){
   // Local calendar date (toISOString is UTC and shifts the day in UTC+ timezones)
@@ -108,8 +123,8 @@ function renderNodes(){
 function addNode(){ nodes.push({name:'V'+(nodes.length+2), offset:0, win:3}); save(); renderNodes(); }
 function save(){ localStorage.setItem('vw-nodes', JSON.stringify(nodes)); }
 
-function compute(){
-  const day1 = $('day1').value; if(!day1) return [];
+function compute(day1){
+  day1 = day1 || $('day1').value; if(!day1) return [];
   const base = new Date(day1 + 'T00:00:00');
   const today = new Date(); today.setHours(0,0,0,0);
   return nodes.map(n=>{
@@ -143,6 +158,58 @@ function exportCSV(){
   const blob = new Blob(['\ufeff' + rows.map(r=>r.join(',')).join('\n')], {type:'text/csv'});
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = 'visit-windows.csv'; a.click();
+}
+let lastBatchRows = [];
+function parseBatch(){
+  const subjects = [], errors = [];
+  $('batch-input').value.split(/\r?\n/).forEach((line, i)=>{
+    const text = line.trim(); if(!text) return;
+    const parts = text.split(/[\t,，;；]+/).map(s=>s.trim()).filter(Boolean);
+    if (parts.length !== 2) { errors.push('第 ' + (i+1) + ' 行格式不对：' + text); return; }
+    const [subject, day1] = parts;
+    const d = new Date(day1 + 'T00:00:00');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day1) || isNaN(d) || fmt(d) !== day1) {
+      errors.push('第 ' + (i+1) + ' 行首剂日无效：' + text); return;
+    }
+    subjects.push({subject, day1});
+  });
+  return {subjects, errors};
+}
+function renderBatch(){
+  localStorage.setItem('vw-batch', $('batch-input').value);
+  const {subjects, errors} = parseBatch();
+  $('batch-error').textContent = errors.join('\n');
+  const tb = $('batch-result').querySelector('tbody'); tb.innerHTML = '';
+  lastBatchRows = [];
+  subjects.forEach(s=>{
+    compute(s.day1).forEach(r=>{
+      lastBatchRows.push({subject:s.subject, ...r});
+      const tr = document.createElement('tr');
+      if (r.status === '窗内') tr.className = 'today';
+      const cells = [s.subject, r.name,
+        fmt(r.target) + ' 周' + weekday(r.target) + (r.weekend ? '（周末）' : ''),
+        fmt(r.start) + ' ~ ' + fmt(r.end), r.status];
+      cells.forEach((text, ci)=>{
+        const td = document.createElement('td');
+        td.textContent = text;
+        if (ci === 2 && r.weekend) td.className = 'weekend';
+        if (ci === 4 && r.status === '已超窗') td.className = 'overdue';
+        tr.appendChild(td);
+      });
+      tb.appendChild(tr);
+    });
+  });
+  return lastBatchRows;
+}
+function csvCell(v){ return '"' + String(v).replace(/"/g, '""') + '"'; }
+function exportBatchCSV(){
+  const data = lastBatchRows.length ? lastBatchRows : renderBatch();
+  if (!data.length) { alert('没有可导出的批量结果，请先填写批量输入'); return; }
+  const rows = [['subject','node','target','window_start','window_end','status']];
+  data.forEach(r=>rows.push([r.subject, r.name, fmt(r.target), fmt(r.start), fmt(r.end), r.status]));
+  const blob = new Blob(['\ufeff' + rows.map(r=>r.map(csvCell).join(',')).join('\n')], {type:'text/csv'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'visit-windows-batch.csv'; a.click();
 }
 function printChecklist(){
   if (!$('day1').value) { alert('请先填写首剂日（Day 1）'); return; }
